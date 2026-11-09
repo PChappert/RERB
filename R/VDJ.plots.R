@@ -524,7 +524,7 @@ DonutPlotClonotypes <- function(db,
     }
 
     grouped <- db %>%
-      dplyr::group_by(!!!syms(split.by))
+      dplyr::group_by(!!!rlang::syms(split.by))
 
     split_data <- grouped %>%
       dplyr::group_split(.keep = TRUE)
@@ -2680,7 +2680,7 @@ CircosClonotypes <- function(db,
     }
     
     grouped <- db %>%
-      dplyr::group_by(!!!syms(split.by))
+      dplyr::group_by(!!!rlang::syms(split.by))
     
     split_data <- grouped %>%
       dplyr::group_split(.keep = TRUE)
@@ -2960,7 +2960,7 @@ SingleCircosClonotypes <- function(db,
     groups_infos <- groups_infos %>%
       dplyr::rowwise() %>%
       dplyr::mutate(
-        !!rlang::sym(paste0("layer", i, "_col")) := layers_col[[layers[[i]]]][!!!rlang::sym(layers[[i]])]
+        !!rlang::sym(paste0("layer", i, "_col")) := layers_col[[layers[[i]]]][!!rlang::sym(layers[[i]])]
       )
   }
   
