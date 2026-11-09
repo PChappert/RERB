@@ -5544,8 +5544,8 @@ scFindClones <- function(db,
   }
   if (requireNamespace("openxlsx", quietly = TRUE)) {
     OUT <- openxlsx::createWorkbook()
-    excel_VDJ_table(OUT, sheet= "Cloned VDJ", cloned_VDJ_db, color_by = NULL)
-    excel_VDJ_table(OUT, sheet= "Expanded Cloned VDJ", dplyr::filter(cloned_VDJ_db, expanded_clone & !is.na(clone_id)), color_by = "clone_id") 
+    excel_recap_VDJ(OUT, sheet= "Cloned VDJ", cloned_VDJ_db, color_by = NULL)
+    excel_recap_VDJ(OUT, sheet= "Expanded Cloned VDJ", dplyr::filter(cloned_VDJ_db, expanded_clone & !is.na(clone_id)), color_by = "clone_id") 
     
     #Deprecated (as of 07052026) - not used any more#
     #if(assay %in% colnames(cloned_VDJ_db)){
@@ -5571,7 +5571,7 @@ scFindClones <- function(db,
         for(highlight in recap_highlights){
           levels <- levels(as.factor(cloned_VDJ_db[[highlight]]))
           for(level in levels){
-            excel_VDJ_table(OUT, sheet = level, dplyr::filter(cloned_VDJ_db, !!rlang::sym(highlight) == level), color_by = "clone_id")
+            excel_recap_VDJ(OUT, sheet = level, dplyr::filter(cloned_VDJ_db, !!rlang::sym(highlight) == level), color_by = "clone_id")
           }
         }
       }
