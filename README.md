@@ -15,6 +15,12 @@ Of note, RER-B provides two wrappers (**scImportVDJ( )** and **scFindBCRClones( 
 
 1.  Install first standalone versions of **blast** and **igblast** (on MACOS, use the latest .dmg files that can be downloaded here: <https://ncbi.github.io/igblast/cook/How-to-set-up.html> here: <https://blast.ncbi.nlm.nih.gov/doc/blast-help/downloadblastdata.html>)
 
+Of note [26/11/2026]: current igblast standalone still need Rosetta 2 which is not available natively on MACOS version 27 (Golden Gate) and above, a quick fix is to force install it:
+
+``` bash
+/usr/sbin/softwareupdate --install-rosetta --agree-to-license
+```
+
 2.  Install **Immcantation ChangeO** package (<https://changeo.readthedocs.io/en/stable/examples/igblast.html>) and make sure the AssignGenes and MakeDb scripts are in a folder that is in your PATH or add it to your PATH. On MACOS:
 
 ``` bash
@@ -28,18 +34,13 @@ source ~/.zshrc
 
 core required packages:
 ``` r
-install.packages("tidyverse", "shazam", "alakazam", "scoper", "dowser", "sangeranalyseR") 
 if (!require("BiocManager", quietly = TRUE))
     install.packages("BiocManager")
-BiocManager::install("Biostrings")
+BiocManager::install(c("Biostrings", "tidyverse", "shazam", "alakazam", "scoper", "dowser", "sangeranalyseR"))
 ```
 additional packages for parallel computing, plotting and recap options:
 ``` r
-install.packages("parallel", "openxlsx", "patchwork", "scales", "circlize", "ggforce", "ggrepel", "ggseqlogo", "magick", "gridExtra", "pdftools", "sangerseqR", "packcircles", "RColorBrewer") 
-if (!require("BiocManager", quietly = TRUE))
-    install.packages("BiocManager")
-BiocManager::install("ComplexHeatmap")
-BiocManager::install("msa")
+BiocManager::install(c("parallel", "openxlsx", "patchwork", "scales", "circlize", "ggforce", "ggrepel", "ggseqlogo", "magick", "gridExtra", "pdftools", "sangerseqR", "packcircles", "RColorBrewer", "ComplexHeatmap", "msa"))
 ```
 
 5.  Download the "RERB" package to a folder of your choice and load the package using devtools:
