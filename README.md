@@ -165,15 +165,16 @@ all intermediate and final results files will be stored inside the "path to your
 
 -   **Donut plots**:
 
-The **DonutPlotClonotypes()** function offers a flexible way to plot donut plots grouping data on multiple variables, well adapted to small repertoire sizes. By default, DonutPlotClonotypes3D() highlights shared clones (**highlight** = "shared") between groups. Below is an example where data is grouped first on donor_id and then time_point, and shared clones between time-points for individual donors are being highlighted (same color).
+The **DonutPlotClonotypes()** function offers a flexible way to plot donut plots grouping data on multiple variables, well adapted to small repertoire sizes (<300 sequences/group). By default, DonutPlotClonotypes3D() highlights shared clones (**highlight** = "shared") between groups. Below is an example where data is grouped first on donor_id and then time_point, and shared clones between time-points for individual donors are being highlighted (same color).
 
    The **external_bar** argument can be "none", "expanded" or "top5".
 
-   The **highlight** argument can be "shared", "clone_size" or "clone_rank".
+   The **highlight** argument can be "shared", "clone_size", "clone_rank" or "user-provided".
 
    The **split.by** argument is use to split the data set in as many group as needed. In the below argument one plot will be automatically made for each time point in each donor. 
    When using **highlight** = "shared", the last listed split.by argument, here "time_point", will be used to look for clonal relationship (here between time points for each given donor). 
    When using other **highlight** arguments, all columns provided in the **split.by** argument are used for grouping and clone sizes/ranks are calculated inside each individual repertoires. 
+   Setting **highlight** to "user-provided" allows one to pass a user defined coloring scheme using **highlight_col** (highlight_col = c(clone1='color1', clone2='color2',...))  
    You can also use the groups_to_plot argument to select which of the final groups to keep (here which time points). 
 
    **prefix** can be set to whatever you want it to be.
@@ -192,15 +193,23 @@ DonutPlotClonotypes(cloned_VDJ_db,
 
 The **HexmapClonotypes()** function offers a way to plot repertoire data as hexbin or circles, similar to the honeycomb plots in 10X enclone software or here for a similar python implementation: (<https://github.com/michael-swift/Bcell_memory_formation>); shape can be "hex" or "circle". It is better adapted to big repertoires.
 
-   The **highlight** argument points to the column to be use to color each hex or circle.
-
+   The **order.by** argument points to the column to be use to order each hex or circle.
+   
+   The **color.by** argument points to the column to be use to color each hex or circle (if not provided, will default to the order.by-defined column).
+   
    The **split.by** argument is use to split the data set in as many group as needed. In the below argument one plot will be automatically made for each celltype in each sample ("orig.ident"). 
 
    As for DonutPlotClonotypes(), a **prefix** argument can be set to whatever you want it to be in the final naming of the plots.
 
 ``` r
-HexmapClonotypes(cloned_VDJ_db, highlight = "c_call", split.by = c("orig.ident", "predicted.celltype.l2"))
+HexmapClonotypes(cloned_VDJ_db, color.by = "c_call", order.by = "c_call", split.by = c("orig.ident", "predicted.celltype.l2"))
 ```
+The **iHexmapClonotypes()** function offers a interactive way of visualizing Hexbin/Honeycomb plots. The split.by argument, however, is not available and users should split there object accordingly before plotting.
+
+``` r
+iHexmapClonotypes(cloned_VDJ_db, color.by = "c_call", order.by = "c_call")
+```
+
 
 ## Guide to final "full_recap.xlsx" file:
 
