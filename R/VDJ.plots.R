@@ -1069,11 +1069,7 @@ HexmapClonotypes <- function(db,
                              split.by = NULL,
                              order.by = NULL,
                              color.by = NULL,
-                             palette = list("c_call" = c(
-                               "IGHM" = "green", "IGHD" = "lightgreen", "IGHA1" = "orange", "IGHA2" = "red",
-                               "IGHG1" = "blue", "IGHG2" = "lightblue", "IGHG3" = "lightblue", "IGHG4" = "lightblue",
-                               "IGHE" = "brown"
-                             )),
+                             palette = NULL,
                              prefix = NULL,
                              plots_folder = "Hexbin_plots",
                              cell_id = "cell_id",
@@ -1129,28 +1125,14 @@ HexmapClonotypes <- function(db,
     color.by <- order.by
   }
   
-  if (color.by %in% names(palette)) {
-    palette <- palette[[color.by]]
-    Plot_db[[color.by]] <- ifelse(Plot_db[[color.by]] %in% names(palette), Plot_db[[color.by]], NA)
-  } else {
-    # palette <- NULL
-    if (!requireNamespace("RColorBrewer", quietly = TRUE)) {
-      message("'RColorBrewer' not installed — please provide you own color palette using the 'palette' argument")
-      return(invisible(NULL))
-    }
-    levels <- levels(droplevels(as.factor(Plot_db[[color.by]])))
-    if (!requireNamespace("grDevices", quietly = TRUE)) {
-      if(length(levels) <= 12) {
-        palette <- RColorBrewer::brewer.pal(n = length(levels), name = "Paired")
-      } else {
-        message("'grDevices' not installed — please provide you own color palette using the 'palette' argument to accomodate ",length(levels)," levels")
-        return(invisible(NULL))
-      }
+  if(is.list(palette)){
+    warning("use of lists for palette is deprecated, pass a simple named vector next time")
+    if (color.by %in% names(palette)) {
+      palette <- palette[[color.by]]
     } else {
-      palette <- grDevices::colorRampPalette(RColorBrewer::brewer.pal(n = 12, name = "Paired"))(length(levels))
+      palette <- palette[[1]]
     }
-    names(palette) <- levels
-  }
+  } 
 
   if (!stringr::str_ends(plots_folder, "/")) {
     plots_folder <- paste0(plots_folder, "/")
@@ -1661,29 +1643,52 @@ SingleHexmapClonotypes <- function(db,
   }
 
   # Step 5: Assign colors
-  hex_df$fill <- factor(hex_df$fill)
+  hex_df$fill <- addNA(factor(hex_df$fill))
   fill_levels <- levels(hex_df$fill)
   
   if (is.null(palette)) {
     #colors <- scales::hue_pal()(length(fill_levels))
     if (!requireNamespace("RColorBrewer", quietly = TRUE)) {
-      message("'RColorBrewer' not installed — please provide you own color palette using the 'palette' argument")
-      return(invisible(NULL))
-    }
-    if (!requireNamespace("grDevices", quietly = TRUE)) {
-      if(length(levels) <= 12) {
-        colors <- RColorBrewer::brewer.pal(n = length(fill_levels), name = "Paired")
+      if (requireNamespace("scales", quietly = TRUE)) {
+        message("RColorBrewer not installed — switching to scales::hue_pal()")
+        colors <- scales::hue_pal()(length(fill_levels))
       } else {
-        message("'grDevices' not installed — please provide you own color palette using the 'palette' argument to accomodate ",length(levels)," levels")
-        return(invisible(NULL))
+        message("RColorBrewer and scales not installed — switching to basic color scheme")
+        colors <- grDevices::colors()[sample(1:655, length(fill_levels))]
       }
+    }
+    if (length(fill_levels) <= 12) {
+      colors <- RColorBrewer::brewer.pal(n = length(fill_levels), name = "Paired")
     } else {
+      # This uses colorRampPalette to interpolate the "Paired" palette for any number of levels
       colors <- grDevices::colorRampPalette(RColorBrewer::brewer.pal(n = 12, name = "Paired"))(length(fill_levels))
     }
     names(colors) <- fill_levels
   } else {
     colors <- palette
+    missing_levels <- setdiff(fill_levels, names(colors))
+    if (length(missing_levels) > 0) {
+      message(paste0("Palette is incomplete. Generating colors for ", length(missing_levels), " missing levels."))
+      if (!requireNamespace("RColorBrewer", quietly = TRUE)) {
+        if (requireNamespace("scales", quietly = TRUE)) {
+          message("RColorBrewer not installed — switching to scales::hue_pal()")
+          missing_colors <- scales::hue_pal()(length(missing_levels))
+        } else {
+          message("RColorBrewer and scales not installed — switching to basic color scheme")
+          missing_colors <- grDevices::colors()[sample(1:655, length(missing_levels))]
+        }
+      }
+      if (length(missing_levels) <= 12) {
+        missing_colors <- RColorBrewer::brewer.pal(n = length(missing_levels), name = "Paired")
+      } else {
+        # This uses colorRampPalette to interpolate the "Paired" palette for any number of levels
+        missing_colors <- grDevices::colorRampPalette(RColorBrewer::brewer.pal(n = 12, name = "Paired"))(length(missing_levels))
+      }
+      names(missing_colors) <- missing_levels
+      colors <- c(colors, missing_colors)
+    }
   }
+  colors <- colors[fill_levels]
 
   # Step 6: Plot
   p <- ggplot2::ggplot(hex_df, ggplot2::aes(x = x, y = y, group = group, fill = fill)) +
@@ -1868,9 +1873,46 @@ iHexmapClonotypes <- function(db,
     stop("Package 'plotly' is required for interactive plots.")
   }
   
+  stopifnot(all(c(cell_id, clone_id) %in% colnames(db)))
+  
+  #filter on particular sequences
+  if(!is.null(use_chain)){
+    stopifnot(locus %in% colnames(db))
+    if (!any(use_chain %in% c("IGH", "IGL", "IGK"))) {
+      stop("use_chain should be one of IGH, IGL or IGK")
+    }
+    Plot_db <- db %>%
+      dplyr::filter(!!rlang::sym(locus) %in% use_chain)
+    
+    if(nrow(Plot_db) == 0){
+      stop("no cell with an ", paste(use_chain, collapse = " or "), " contig; consider updating the use_chain argument [default = IGH]")
+    }
+  } else {
+    Plot_db <- db
+  }
+  
+  if(productive_only){
+    stopifnot(productive %in% colnames(Plot_db))
+    Plot_db <- Plot_db %>%
+      dplyr::filter(!!rlang::sym(productive))
+  }
+  
+  #filter missing clone_id
+  if(any(is.na(Plot_db[[clone_id]]))){
+    warning("some cell_ids are not associated with a clone_id (clone_id == NA), will be removed")
+    Plot_db <- Plot_db %>%
+      dplyr::filter(!is.na(!!rlang::sym(clone_id)))
+  }
+  
+  if(!is.null(color.by)){
+    stopifnot(color.by %in% colnames(Plot_db))
+  } else {
+    color.by <- order.by
+  }
+  
   # 1. Get the coordinates from the original function
   results <- SingleHexmapClonotypes(
-    db = db,
+    db = Plot_db,
     order_type = match.arg(order_type),
     order.by = order.by,
     color.by = color.by,
@@ -1894,6 +1936,7 @@ iHexmapClonotypes <- function(db,
   centroids   <- results$centroids
   # Use the palette generated inside SingleHexmapClonotypes
   final_palette <- results$palette 
+  names(final_palette)[names(final_palette) == "<NA>"] <- "NA"
   
   # 2. BUILD THE MASTER DATA FRAME
   
@@ -1904,7 +1947,9 @@ iHexmapClonotypes <- function(db,
   if(!is.null(show_info)){
     show_info <- show_info[!show_info %in% c(cell_id, clone_id, color.by)]
     missing_info <- setdiff(show_info, colnames(db))
-    if(length(missing_info)>0){warning("missing the following columns in the provided dataframe to show all requested info: ", paste(missing_info, collapse="; "))}
+    if(length(missing_info)>0){
+      warning("missing the following columns in the provided dataframe to show all requested info: ", paste(missing_info, collapse="; "))
+      }
     if(length(show_info)>0){
       plot_df <- plot_df %>%
         dplyr::left_join(
@@ -1922,10 +1967,20 @@ iHexmapClonotypes <- function(db,
   
   # 3. PRE-CALCULATE VECTORS (Avoids all Formula/Symbol errors)
   group_vector <- as.character(plot_df[[color.by]])
+  
   if (all(is.na(group_vector))) {
     warning("Coloring column not found in joined data. Plot will be monochrome.")
     group_vector <- rep("Default", length(group_vector))
+    # Ensure our palette has a "Default" color to prevent the Warning
+    if (!"Default" %in% names(final_palette)) {
+      final_palette <- c(final_palette, "Default" = "grey")
+    }
+  } else {
+    # Convert actual NA values to the string "NA"
+    group_vector[is.na(group_vector)] <- "NA"
   }
+  
+  plot_df$group_name <- group_vector
   
   # Create the hover text vector
   hover_text <- paste0(
@@ -1946,49 +2001,49 @@ iHexmapClonotypes <- function(db,
       }
     }
   }
+  plot_df$hover_text <- hover_text
   
-  # 4. BUILD PLOTLY
-  p <- plotly::plot_ly(
-    data = plot_df,
-    x = ~x, 
-    y = ~y,
-    type = 'scatter', 
-    mode = 'markers',
-    color = group_vector, 
-    colors = final_palette,
-    text = hover_text, 
-    hoverinfo = 'text',
-    marker = list(
-      size = cell_size,     
-      opacity = 0.6,             
-      line = list(width = 0, color = 'white') 
+  # 4. BUILD PLOTLY BY ADDING TRACES INDIVIDUALLY
+  # Start with an empty plotly object
+  p <- plotly::plot_ly()
+  
+  unique_groups <- unique(plot_df$group_name)
+  
+  for(grp in unique_groups) {
+    # Filter data for just this group
+    group_data <- plot_df[plot_df$group_name == grp, ]
+    
+    # Get the exact hex color from the palette
+    grp_color <- final_palette[grp]
+    if(is.na(grp_color)) grp_color <- "grey"
+    
+    # Add this group as a separate trace
+    p <- p %>% plotly::add_markers(
+      data = group_data,
+      x = ~x,
+      y = ~y,
+      name = grp, # This sets the legend name
+      text = ~hover_text,
+      hoverinfo = 'text',
+      marker = list(
+        color = grp_color, # Direct hex assignment
+        size = cell_size,
+        opacity = 1, 
+        line = list(width = 0)
+      )
     )
-  ) %>%
-    plotly::layout(
-      title = title,
-      xaxis = list(
-        title = "",
-        showgrid = FALSE, 
-        zeroline = FALSE, 
-        showticklabels = FALSE,
-        fixedrange = FALSE # allows zooming
-      ),
-      yaxis = list(
-        title = "",
-        showgrid = FALSE, 
-        zeroline = FALSE, 
-        showticklabels = FALSE,
-        scaleanchor = "x", # This locks the Y axis to the X axis
-        scaleratio = 1     # This ensures 1 unit on Y = 1 unit on X
-      ),
-      legend = list(
-        title = list(text = color.by), 
-        orientation = "v"             
-      ),
-      showlegend = TRUE,
-      plot_bgcolor = 'rgba(0,0,0,0)',
-      paper_bgcolor = 'rgba(0,0,0,0)'
-    )
+  }
+  
+  # Final Layout
+  p <- p %>% plotly::layout(
+    title = title,
+    xaxis = list(title = "", showgrid = FALSE, zeroline = FALSE, showticklabels = FALSE, fixedrange = FALSE),
+    yaxis = list(title = "", showgrid = FALSE, zeroline = FALSE, showticklabels = FALSE, scaleanchor = "x", scaleratio = 1),
+    legend = list(title = list(text = color.by), orientation = "v"),
+    showlegend = TRUE,
+    plot_bgcolor = 'rgba(0,0,0,0)',
+    paper_bgcolor = 'rgba(0,0,0,0)'
+  )
   
   if (use_webgl && nrow(plot_df) > 2000) {
     p <- plotly::toWebGL(p)
