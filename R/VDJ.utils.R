@@ -4794,7 +4794,7 @@ scFindClones <- function(db,
   
   rm(db, h_db, l_db)
 
-  # Create the bcr_info or tcr_info column
+  # Create the bcr_info or tcr_info column for future filtering steps
   VDJ_db <- VDJ_db %>%
     dplyr::group_by(!!rlang::sym(cell_id)) %>%
     dplyr::mutate(
@@ -5405,18 +5405,32 @@ scFindClones <- function(db,
 
   cloned_VDJ_db <- dplyr::arrange(cloned_VDJ_db, clone_id, !!rlang::sym(cell_id), !!rlang::sym(v_call))
 
-  # Update bcr_info/tcr_info column in case any sequence as been remove along the way:
-  cloned_VDJ_db <- cloned_VDJ_db %>%
-    group_by(!!rlang::sym(cell_id)) %>%
-    mutate(
-      !!rlang::sym(paste0(tolower(fct_type),"_info")) := case_when(
-        any(!!rlang::sym(locus) %in% heavy) & any(!(!!rlang::sym(locus) %in% heavy)) ~ "full",
-        all(!!rlang::sym(locus) %in% heavy) ~ "heavy_only",
-        all(!(!!rlang::sym(locus) %in% heavy)) ~ "light_only",
-        TRUE ~ NA_character_
-      )
-    ) %>%
-    ungroup()
+  # Update bcr_info/tcr_info column in case any sequence as been remove along the way and to adapt it to TCR:
+  if(fct_type == "BCR"){
+    cloned_VDJ_db <- cloned_VDJ_db %>%
+      group_by(!!rlang::sym(cell_id)) %>%
+      mutate(
+        !!rlang::sym(paste0(tolower(fct_type),"_info")) := case_when(
+          any(!!rlang::sym(locus) %in% heavy) & any(!(!!rlang::sym(locus) %in% heavy)) ~ "full",
+          all(!!rlang::sym(locus) %in% heavy) ~ "heavy_only",
+          all(!(!!rlang::sym(locus) %in% heavy)) ~ "light_only",
+          TRUE ~ NA_character_
+        )
+      ) %>%
+      ungroup()
+  } else if(fct_type == "TCR"){
+    cloned_VDJ_db <- cloned_VDJ_db %>%
+      group_by(!!rlang::sym(cell_id)) %>%
+      mutate(
+        !!rlang::sym(paste0(tolower(fct_type),"_info")) := case_when(
+          any(!!rlang::sym(locus) %in% heavy) & any(!(!!rlang::sym(locus) %in% heavy)) ~ "full",
+          all(!!rlang::sym(locus) %in% heavy) ~ paste0(paste(unique(na.omit(!!rlang::sym(locus))), collapse = "-"), "_only"),
+          all(!(!!rlang::sym(locus) %in% heavy)) ~ paste0(paste(unique(na.omit(!!rlang::sym(locus))), collapse = "-"), "_only"),
+          TRUE ~ NA_character_
+        )
+      ) %>%
+      ungroup()
+  }
 
   # add expanded clone info:
   cloned_VDJ_db <- cloned_VDJ_db %>%
@@ -5425,7 +5439,7 @@ scFindClones <- function(db,
     dplyr::ungroup()
   
   # reorder some columns:
-  top_columns <- unique(c("clone_id", "expanded_clone", "shared_clone", "mu_count", "donor_id", "donor_group", "timepoint", "tissue", "specificity", "assay", top_columns))
+  top_columns <- unique(c("clone_id", "expanded_clone", "mu_count", "donor_id", "donor_group", "timepoint", "tissue", "specificity", "assay", top_columns))
   top_columns <- top_columns[top_columns %in% colnames(cloned_VDJ_db)]
   cloned_VDJ_db <- cloned_VDJ_db %>%
     dplyr::relocate(cell_id, .before = "sequence_id") %>%
