@@ -3900,7 +3900,7 @@ DimPlotClonotypes <- function(seurat,
                               clone_size = NULL, 
                               highlight.clone.sizes = c(1, 2, 5, 10), 
                               clone_freq = NULL, 
-                              highlight.clone.freqs = c(Small = 0.0001, Medium = 0.001, Large = 0.01, Hyperexpanded = 1), #used here as upper limits
+                              highlight.clone.freqs = c(Small = 0.001, Medium = 0.01, Large = 0.1, Hyperexpanded = 1), #used here as upper limits
                               expanded_clone = NULL, 
                               split.by = NULL, 
                               force.recalculate = FALSE, 
@@ -3957,7 +3957,7 @@ DimPlotClonotypes <- function(seurat,
   
   if (needs_recalc) {
     message("Recalculating clone sizes and frequencies...")
-    sc_meta <- seurat[[]]
+    sc_meta <- as.data.frame(seurat[[]])
     sc_meta$id <- rownames(sc_meta)
     
     if(is.null(split.by)){
@@ -3967,12 +3967,12 @@ DimPlotClonotypes <- function(seurat,
       split_internal <- split.by
     }
     
-    na_clone_id <- sc_meta %>%
-      dplyr::filter(is.na(!!rlang::sym(clone_id))) %>%
-      dplyr::mutate(calc_size = NA, calc_freq = NA)
+    has_clone <- which(!is.na(sc_meta[[clone_id]]))
+    no_clone  <- which(is.na(sc_meta[[clone_id]]))
     
-    calc_meta <- sc_meta %>%
-      dplyr::filter(!is.na(!!rlang::sym(clone_id))) %>%
+    calc_df <- sc_meta[has_clone, ]
+    
+    calc_results <- calc_df %>%
       dplyr::group_by(!!rlang::sym(split_internal)) %>%
       dplyr::mutate(group_size = n()) %>%
       dplyr::group_by(!!rlang::sym(clone_id)) %>%
@@ -3981,10 +3981,23 @@ DimPlotClonotypes <- function(seurat,
         calc_freq = n() / first(group_size)
       ) %>%
       dplyr::ungroup() %>%
-      dplyr::select(id, calc_size, calc_freq)
+      dplyr::select(id, calc_size, calc_freq) %>%
+      as.data.frame() # Force back to data.frame
     
-    final_meta <- dplyr::bind_rows(calc_meta, na_clone_id %>% dplyr::select(id, calc_size, calc_freq)) %>%
-      tibble::column_to_rownames("id")
+    na_results <- data.frame(
+      id = sc_meta$id[no_clone],
+      calc_size = NA,
+      calc_freq = NA,
+      stringsAsFactors = FALSE
+    )
+    
+    final_meta <- rbind(calc_results, na_results)
+    
+    final_meta <- final_meta[match(rownames(seurat@meta.data), final_meta$id), ]
+    
+    final_meta <- as.data.frame(final_meta)
+    rownames(final_meta) <- final_meta$id
+    final_meta <- final_meta[, c("calc_size", "calc_freq")]
     
     seurat <- SeuratObject::AddMetaData(seurat, final_meta)
     clone_size_col <- "calc_size"
@@ -4060,12 +4073,14 @@ DimPlotClonotypes <- function(seurat,
         groups[[bin_name]] <- all_cells[cells_in_bin]
       }
     }
+    groups <- groups[rev(seq_along(groups))] #to plot the highest size/freq group on top
     
     if (is.null(palette)) {
       # Default palette if none provided
       #custom_heat <- c("#440154", "#3b528b", "#fde725") 
       #colors <- grDevices::colorRampPalette(custom_heat)(length(groups))
-      colors <- grDevices::colorRampPalette(RColorBrewer::brewer.pal(9, "Blues")[c(3, 5, 7, 9)])(length(groups))
+      colors <- rev(grDevices::colorRampPalette(RColorBrewer::brewer.pal(9, "Blues")[c(3, 5, 7, 9)])(length(groups)))
+      
     } else {
       # 1. Check if the palette is a character vector (colors)
       if (!is.character(palette)) {
