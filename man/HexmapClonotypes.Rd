@@ -9,9 +9,7 @@ HexmapClonotypes(
   split.by = NULL,
   order.by = NULL,
   color.by = NULL,
-  palette = list(c_call = c(IGHM = "green", IGHD = "lightgreen", IGHA1 = "orange", IGHA2
-    = "red", IGHG1 = "blue", IGHG2 = "lightblue", IGHG3 = "lightblue", IGHG4 =
-    "lightblue", IGHE = "brown")),
+  palette = NULL,
   prefix = NULL,
   plots_folder = "Hexbin_plots",
   cell_id = "cell_id",

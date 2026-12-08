@@ -1332,10 +1332,6 @@ SingleHexmapClonotypes <- function(db,
   stopifnot(all(c(cell_id, clone_id) %in% colnames(db)))
   set.seed(seed)
 
-  if (any(duplicated(db[[cell_id]]))) {
-    stop("duplicated ", cell_id, "s, filter before running HexmapClonotypes()")
-  }
-
   #filter on particular sequences
   if(!is.null(use_chain)){
     if (!any(use_chain %in% c("IGH", "IGL", "IGK"))) {
@@ -1364,6 +1360,10 @@ SingleHexmapClonotypes <- function(db,
       dplyr::filter(!is.na(!!rlang::sym(clone_id)))
   }
   
+  if (any(duplicated(Plot_db[[cell_id]]))) {
+    stop("duplicated ", cell_id, "s, filter before running HexmapClonotypes()")
+  }
+  
   #order Plot_db based on provided order.by 
   #can be different from color.by but if color.byl = NULL then default to order.by
   order_type <- match.arg(order_type)
@@ -1372,11 +1372,19 @@ SingleHexmapClonotypes <- function(db,
     stopifnot(order.by %in% colnames(Plot_db))
     Plot_db <- Plot_db %>%
       dplyr::arrange(order.by)
+  } else {
+    Plot_db <- Plot_db %>%
+      dplyr::mutate(
+        order_by = "all_sequences"
+      )
+    order.by <- "order_by"
   }
-  if (is.null(color.by)) {
+  
+  if(!is.null(color.by)){
+    stopifnot(color.by %in% colnames(Plot_db))
+  } else {
     color.by <- order.by
   }
-  stopifnot(color.by %in% colnames(Plot_db))
 
   # Step 1: Compute dominant origin per clone and add it to all sequence rows
   dominant_origin_lookup <- Plot_db %>%
@@ -1658,7 +1666,7 @@ SingleHexmapClonotypes <- function(db,
       }
     }
     if (length(fill_levels) <= 12) {
-      colors <- RColorBrewer::brewer.pal(n = length(fill_levels), name = "Paired")
+      colors <- RColorBrewer::brewer.pal(n = max(3, length(fill_levels)), name = "Paired")
     } else {
       # This uses colorRampPalette to interpolate the "Paired" palette for any number of levels
       colors <- grDevices::colorRampPalette(RColorBrewer::brewer.pal(n = 12, name = "Paired"))(length(fill_levels))
@@ -1814,7 +1822,7 @@ SingleHexmapClonotypes <- function(db,
   }
   
   if (return_coords) {
-    return(list(plot = p, coords = plot_data, centroids = centroid_layout, palette = colors))
+    return(list(plot = p, coords = plot_data, centroids = centroid_layout, color.by = color.by, palette = colors))
   } else {
     return(p)
   }
@@ -1825,24 +1833,11 @@ SingleHexmapClonotypes <- function(db,
 #'
 #' \code{iHexmapClonotypes} Plots individual interactive hexmap plots using plotly
 #' @param db         an AIRR formatted dataframe containing bcr (heavy and light chains) or tcr (TCRA, TCRB, TCRG or TCRD) sequences. Should contain only one chain for each type per cell_id, if not run resolveMultiHC() first.
-#' @param order_type whether to order clones radially ("pie" chart style) or as concentric circle ("circle")
-#' @param order.by  name of the column use to order each clone.
-#' @param color.by  name of the column use to color each clone [default: order.by].
-#' @param palette   a named color palette to use for plotting (should be the same size as the number of levels in color.by)
 #' @param show_info which additional info to show in the hover text besides cell_id, clone_id, clone_size and color.by group
 #' @param title     title for plot [default: "Interactive Clonotype Map"]
-#' @param use_chain which chain to use [default: "IGH"], each cell should only have one contig for this chain
-#' @param locus     name of column containing locus values.
-#' @param cell_id   name of the column containing cell identifier.
-#' @param clone_id  name of the column containing cell identifier.
-#' @param productive  name of column containing productive calls.
-#' @param productive_only whether to exclude non productive sequences [default: TRUE]
-#' @param clone_shape shape to use for clones 
-#' @param radius    radius size, passed to packcircles
-#' @param padding   padding, passed to packcircles
 #' @param cell_size size of individual circles
-#' @param seed      random seed for plotting
 #' @param use_webgl whether to use plotly::toWebGL() for plotting, defaults to TRUE for big datasets (>2000 cell_ids)
+#' @param ... additional arguments to pass to SingleHexmapClonotypes
 #'
 #' @return an interactive hexmap plot
 #'
@@ -1850,95 +1845,37 @@ SingleHexmapClonotypes <- function(db,
 #' 
 
 iHexmapClonotypes <- function(db,
-                              order_type = c("pie", "circle"),
-                              order.by = NULL,
-                              color.by = NULL,
-                              palette = NULL,
                               show_info = NULL, 
                               title = "Interactive Clonotype Map",
                               cell_id = "cell_id",
                               clone_id = "clone_id",
-                              use_chain = "IGH",
-                              locus = "locus",
-                              productive = "productive",
-                              productive_only = TRUE,
-                              clone_shape = c("hex", "circle", "square"),
-                              radius = 1,
-                              padding = 0.2,
                               cell_size = 5,
-                              seed = 42,
-                              use_webgl = TRUE) {
+                              use_webgl = TRUE,
+                              ...) {
   
   if (!requireNamespace("plotly", quietly = TRUE)) {
     stop("Package 'plotly' is required for interactive plots.")
   }
   
-  stopifnot(all(c(cell_id, clone_id) %in% colnames(db)))
-  
-  #filter on particular sequences
-  if(!is.null(use_chain)){
-    stopifnot(locus %in% colnames(db))
-    if (!any(use_chain %in% c("IGH", "IGL", "IGK"))) {
-      stop("use_chain should be one of IGH, IGL or IGK")
-    }
-    Plot_db <- db %>%
-      dplyr::filter(!!rlang::sym(locus) %in% use_chain)
-    
-    if(nrow(Plot_db) == 0){
-      stop("no cell with an ", paste(use_chain, collapse = " or "), " contig; consider updating the use_chain argument [default = IGH]")
-    }
-  } else {
-    Plot_db <- db
-  }
-  
-  if(productive_only){
-    stopifnot(productive %in% colnames(Plot_db))
-    Plot_db <- Plot_db %>%
-      dplyr::filter(!!rlang::sym(productive))
-  }
-  
-  #filter missing clone_id
-  if(any(is.na(Plot_db[[clone_id]]))){
-    warning("some cell_ids are not associated with a clone_id (clone_id == NA), will be removed")
-    Plot_db <- Plot_db %>%
-      dplyr::filter(!is.na(!!rlang::sym(clone_id)))
-  }
-  
-  if(!is.null(color.by)){
-    stopifnot(color.by %in% colnames(Plot_db))
-  } else {
-    color.by <- order.by
-  }
-  
-  # 1. Get the coordinates from the original function
+  # Step 1: Get the coordinates from the original function
   results <- SingleHexmapClonotypes(
-    db = Plot_db,
-    order_type = match.arg(order_type),
-    order.by = order.by,
-    color.by = color.by,
-    palette = palette,
-    cell_id = cell_id,
-    clone_id = clone_id,
-    use_chain = use_chain,
-    locus = locus,
-    productive = productive,
-    productive_only = productive_only,
-    radius = radius,
-    padding = padding,
-    seed = seed,
+    db = db,
     cell_shape = "circle", # fixed for optimal compatibility with plotly
-    clone_shape = clone_shape,
-    highlight_sizes = NULL,
-    return_coords = TRUE
+    return_coords = TRUE,
+    ...
   )
   
   plot_coords <- results$coords
   centroids   <- results$centroids
   # Use the palette generated inside SingleHexmapClonotypes
+  color.by <- results$color.by 
   final_palette <- results$palette 
   names(final_palette)[names(final_palette) == "<NA>"] <- "NA"
   
-  # 2. BUILD THE MASTER DATA FRAME
+  #ensure palette is in hex format for plotly
+  final_palette <- sapply(final_palette, ensure_hex)
+  
+  # Step 2: BUILD THE MASTER DATA FRAME
   
   # Start with coordinates (which now contain: x, y, cell_id, clone_id)
   plot_df <- plot_coords 
@@ -1965,7 +1902,7 @@ iHexmapClonotypes <- function(db,
       by = dplyr::join_by(!!rlang::sym(clone_id))
     )
   
-  # 3. PRE-CALCULATE VECTORS (Avoids all Formula/Symbol errors)
+  # Step 3: PRE-CALCULATE VECTORS (Avoids all Formula/Symbol errors)
   group_vector <- as.character(plot_df[[color.by]])
   
   if (all(is.na(group_vector))) {
@@ -2003,7 +1940,7 @@ iHexmapClonotypes <- function(db,
   }
   plot_df$hover_text <- hover_text
   
-  # 4. BUILD PLOTLY BY ADDING TRACES INDIVIDUALLY
+  # Step 4: BUILD PLOTLY BY ADDING TRACES INDIVIDUALLY
   # Start with an empty plotly object
   p <- plotly::plot_ly()
   
@@ -3917,3 +3854,630 @@ sharedMutationsPlot <- function(clone,
   }  
 }
 
+
+#### Function to plot a heatmap highlighting shared and discordant mutations between members of a clone ####
+#' Extract mutations and plot shared versus private mutations based on defined groups (group.by argument) 
+#'
+#' \code{DimPlotClonotypes} plot aligned sequences highlighting only mutations 
+#' @param seurat    a seurat object containing V(D)J informations
+#' @param sequence_id   name of the column containing unique sequence identifier.
+#' @param cell_id   name of the column containing unique cell identifier.
+#' @param use_chain which chain to use [default: "IGH"], each cell should only have one contig for this chain. Only use if cell_id is not set to NULL
+#' @param locus     name of column containing locus values.
+#' @param group.by  name of the column containing groups information (if NULL all sequences are considered as part of the same group).
+#' @param order_by_tree whether to perform lineage analysis using dowser igphyml implementation and order sequences accordingly
+#' @param use_tree  lineage tree to use for ordering (in the igphyml format), if NULL will attempt to use igphyml to built one
+#' @param igphyml_dir directory where igphyml is installed 
+#' @param plots_folder name for export folder [default: "SHM_plots"]
+#' @param prefix    prefix to use for saved files
+#' @param imgt_dir  path to imgt-gapped database [default = path suggested on installation: https://changeo.readthedocs.io/en/stable/examples/igblast.html]
+#' @param organism  organism (any of "human", "mouse", "rhesus_monkey; for other see https://changeo.readthedocs.io/en/stable/examples/igblast.html)
+#' @param align     type of alignment to perform. one of "d_masked" (all V(D)J without Ns and D regions of CDR3), "d_included" (all V(D)J without Ns regions of CDR3), "cdr3" (only the CDR3 region)
+#' @param focus_on_mutation whether to only show mutated residues or show the full V(D)J alignment
+#' @param sequence_alignment name of the column containing the aligned sequence.
+#' @param germline_alignment name of the column containing the aligned germline.
+#' @param germline_alignment_d_mask name of the column containing the d-masked aligned germline.
+#' @param cdr1      name of the column containing the cdr1 sequence.
+#' @param cdr2      name of the column containing the cdr1 sequence.
+#' @param cdr3      name of the column containing the cdr1 sequence.
+#' @param color.by  color scheme for highlighted mutations in heatmap
+#' @param font_size font size for nucleotides labels inside heatmap
+#' @param save_plot whether to save the plot.
+#' @param return_plot whether to return the plot as a ggplot object
+#' 
+#' @return
+#' if order_by_tree = FALSE, returns a ggplot2 plot with sequences ordered as in the input and mutated nucleotide as compared to germline or consensus CDR3 highlighted. 
+#' if order_by_tree = TRUE, returns a tree and a ggplot2 plot with sequences ordered in the order of tree tips. 
+#' if no common germline is found in the object, will rerun dowser::createGermline() beforehand.
+#'
+#' @export
+
+DimPlotClonotypes <- function(seurat, 
+                              seq_type = c("BCR", "TCR"), 
+                              highlight = c("clones", "clone_size", "clone_freq", "shared", "pairing"), 
+                              clone_id = NULL, 
+                              clones = NULL, 
+                              clone_size = NULL, 
+                              highlight.clone.sizes = c(1, 2, 5, 10), 
+                              clone_freq = NULL, 
+                              highlight.clone.freqs = c(Small = 0.0001, Medium = 0.001, Large = 0.01, Hyperexpanded = 1), #used here as upper limits
+                              expanded_clone = NULL, 
+                              split.by = NULL, 
+                              force.recalculate = FALSE, 
+                              reduction = NULL, 
+                              group.by = NULL, 
+                              starting_cluster = NULL, 
+                              clusters.outline = NULL,
+                              cluster.label = FALSE,
+                              pairing = NULL, 
+                              label = FALSE, 
+                              pt.size = NULL, 
+                              sizes.highlight = NULL, 
+                              palette = NULL,
+                              return_params = FALSE) {
+  
+  if(!inherits(seurat, "Seurat")) {
+    stop("The provided object is NOT a Seurat object")
+  }
+  
+  seq_type <- match.arg(seq_type)
+  highlight <- match.arg(highlight)
+  prefix <- tolower(seq_type)
+  
+  if(is.null(pt.size)){
+    if(highlight %in% c("clones", "shared")){
+      pt.size <- 0.05
+    } 
+  }
+  if(is.null(sizes.highlight)){
+    if(highlight %in% c("clones", "shared")){
+      pt.size <- 0.05
+      sizes.highlight <- 1} 
+  }
+  
+  # Helper to resolve column names
+  resolve_col <- function(col_val, default_name) {
+    if (!is.null(col_val)) return(col_val)
+    suggested <- paste0(prefix, "_", default_name)
+    if (suggested %in% colnames(seurat@meta.data)) return(suggested)
+    return(NULL)
+  }
+  
+  clone_id <- resolve_col(clone_id, "clone_id")
+  clone_size_col <- resolve_col(clone_size, "clone_size")
+  clone_freq_col <- resolve_col(clone_freq, "clone_freq")
+  expanded_col <- resolve_col(expanded_clone, "expanded_clone")
+  pairing_col <- resolve_col(pairing, "info") # looking for bcr_info / tcr_info
+  
+  if (is.null(clone_id)) stop(paste("Missing clone_id column. Please provide one or ensure", prefix, "_clone_id exists."))
+  
+  # Recalculation clone_size and clone_freq if needed
+  needs_recalc <- force.recalculate || 
+    (highlight %in% c("clone_size", "clone_freq") && (is.null(clone_size_col) || is.null(clone_freq_col)))
+  
+  if (needs_recalc) {
+    message("Recalculating clone sizes and frequencies...")
+    sc_meta <- seurat[[]]
+    sc_meta$id <- rownames(sc_meta)
+    
+    if(is.null(split.by)){
+      sc_meta <- sc_meta %>% dplyr::mutate(split_by_internal = "all_sequences")
+      split_internal <- "split_by_internal"
+    } else {
+      split_internal <- split.by
+    }
+    
+    na_clone_id <- sc_meta %>%
+      dplyr::filter(is.na(!!rlang::sym(clone_id))) %>%
+      dplyr::mutate(calc_size = NA, calc_freq = NA)
+    
+    calc_meta <- sc_meta %>%
+      dplyr::filter(!is.na(!!rlang::sym(clone_id))) %>%
+      dplyr::group_by(!!rlang::sym(split_internal)) %>%
+      dplyr::mutate(group_size = n()) %>%
+      dplyr::group_by(!!rlang::sym(clone_id)) %>%
+      dplyr::mutate(
+        calc_size = n(),
+        calc_freq = n() / first(group_size)
+      ) %>%
+      dplyr::ungroup() %>%
+      dplyr::select(id, calc_size, calc_freq)
+    
+    final_meta <- dplyr::bind_rows(calc_meta, na_clone_id %>% dplyr::select(id, calc_size, calc_freq)) %>%
+      tibble::column_to_rownames("id")
+    
+    seurat <- SeuratObject::AddMetaData(seurat, final_meta)
+    clone_size_col <- "calc_size"
+    clone_freq_col <- "calc_freq"
+  }
+
+  # Plotting Options
+  
+  if (highlight == "clones") {
+    if (is.null(clones)) stop("Please provide a vector of 'clones' to highlight.")
+    
+    groups <- lapply(clones, function(x) {
+      rownames(seurat@meta.data[seurat@meta.data[[clone_id]] == x, ])
+    })
+    names(groups) <- clones
+    
+    fill_levels <- clones
+    if (is.null(palette)) {
+      if (!requireNamespace("RColorBrewer", quietly = TRUE)) {
+        colors <- if(requireNamespace("scales", quietly = TRUE)) scales::hue_pal()(length(fill_levels)) else grDevices::colors()[1:length(fill_levels)]
+      } else {
+        if (length(fill_levels) <= 12) {
+          colors <- RColorBrewer::brewer.pal(n = max(3, length(fill_levels)), name = "Set1")
+        } else {
+          colors <- grDevices::colorRampPalette(RColorBrewer::brewer.pal(n = 12, name = "Set1"))(length(fill_levels))
+        }
+      }
+      names(colors) <- fill_levels 
+    } else {
+      colors <- palette
+      missing_levels <- setdiff(fill_levels, names(colors))
+      if (length(missing_levels) > 0) {
+        extra_cols <- grDevices::colors()[1:length(missing_levels)]
+        names(extra_cols) <- missing_levels
+        colors <- c(colors, extra_cols)
+      }
+    }
+    colors <- colors[fill_levels]
+    
+  } else if (highlight %in% c("clone_size", "clone_freq")) {
+    target_col <- if(highlight == "clone_size") clone_size_col else clone_freq_col
+    val_thresholds <- if(highlight == "clone_size") highlight.clone.sizes else highlight.clone.freqs
+    
+    groups <- list()
+    # Create bins based on thresholds
+    # For freq: Small (0 to 0.001), Medium (0.001 to 0.01), etc.
+    thresh_vals <- sort(as.numeric(val_thresholds))
+    bins <- c(0, thresh_vals)
+    all_cells <- colnames(seurat) # Use this for stability as discussed before
+    
+    for(i in 1:length(bins)) {
+      # Logic for the ranges
+      if(i == 1){
+        lower <- bins[i]
+        upper <- bins[i+1]
+        if(highlight == "clone_size" | is.null(names(highlight.clone.freqs)[i])){bin_name <- paste0(lower, " ≤ x ≤ ", upper)} else {bin_name <- paste0(names(highlight.clone.freqs)[i], " (", lower, " ≤ x ≤ ", upper, ")")}
+        cells_in_bin <- which(seurat@meta.data[[target_col]] >= lower & 
+                                seurat@meta.data[[target_col]] <= upper)
+      } else if (i < length(bins)){
+        lower <- bins[i] # Shift to the current threshold
+        upper <- bins[i+1] # Look at the next one
+        if(highlight == "clone_size" | is.null(names(highlight.clone.freqs)[i])){bin_name <- paste0(lower, " < x ≤ ", upper)} else {bin_name <- names(highlight.clone.freqs)[i-1]}
+        cells_in_bin <- which(seurat@meta.data[[target_col]] > lower & 
+                                seurat@meta.data[[target_col]] <= upper)
+      } else {
+        # This is the FINAL bin: everything above the last threshold
+        lower <- bins[length(bins)] 
+        if(highlight == "clone_size" | is.null(names(highlight.clone.freqs)[i])){bin_name <- paste0(" > ", lower)} else {bin_name <- names(highlight.clone.freqs)[i-1]}
+        cells_in_bin <- which(seurat@meta.data[[target_col]] > lower)
+      }
+      
+      if(length(cells_in_bin) > 0) {
+        groups[[bin_name]] <- all_cells[cells_in_bin]
+      }
+    }
+    
+    if (is.null(palette)) {
+      # Default palette if none provided
+      #custom_heat <- c("#440154", "#3b528b", "#fde725") 
+      #colors <- grDevices::colorRampPalette(custom_heat)(length(groups))
+      colors <- grDevices::colorRampPalette(RColorBrewer::brewer.pal(9, "Blues")[c(3, 5, 7, 9)])(length(groups))
+    } else {
+      # 1. Check if the palette is a character vector (colors)
+      if (!is.character(palette)) {
+        stop("The 'palette' argument must be a character vector of colors (e.g., c('#FF0000', 'blue')).")
+      }
+      
+      # 2. Check if there are enough colors for the groups
+      if (length(palette) < length(groups)) {
+        warning(paste0("Provided palette has ", length(palette), 
+                       " colors, but ", length(groups), 
+                       " groups were found. The palette will be expanded using colorRampPalette."))
+        
+        # Expand the palette to match the number of groups
+        colors <- grDevices::colorRampPalette(palette)(length(groups))
+      } else {
+        # If the palette is longer than needed, we take only the first N colors
+        colors <- palette[1:length(groups)]
+      }
+    }
+    names(colors) <- names(groups)
+    
+  } else if (highlight == "shared") {
+    sc_meta <- seurat[[]]
+    sc_meta$id <- rownames(sc_meta)
+    
+    if (is.null(split.by)) {
+      sc_meta$split_tmp <- "all_sequences"
+      split_internal <- "split_tmp"
+    } else {
+      split_internal <- split.by
+    }
+    
+    if (is.null(group.by) || !(group.by %in% colnames(seurat@meta.data))) {
+      stop(paste0("Outline could not be plotted: 'group.by' (", 
+                     ifelse(is.null(group.by), "NULL", group.by), 
+                     ") is not a valid column in the Seurat metadata."))
+    } else {
+      shared_meta <- sc_meta %>%
+        dplyr::filter(!is.na(!!rlang::sym(clone_id))) %>%
+        dplyr::group_by(!!rlang::sym(split_internal), !!rlang::sym(clone_id)) %>%
+        dplyr::mutate(
+          shared_between_clusters = length(unique(!!rlang::sym(group.by))) > 1,
+          in_starting_cluster = starting_cluster %in% unique(!!rlang::sym(group.by)),
+          shared = shared_between_clusters & in_starting_cluster
+        ) %>%
+        dplyr::ungroup()
+      
+      shared_cells <- shared_meta$id[shared_meta$shared == TRUE]
+      
+      #groups <- setNames(list(shared_cells), paste0("Shared with ", starting_cluster))
+      groups <- setNames(list(shared_cells), "shared")
+      
+      if (is.null(palette)) {
+        # Default if no palette provided for shared clones
+        #colors <- "darkblue" 
+        colors <- "coral2"
+      } else {
+        # If a palette is provided, take the first color
+        # (Since 'Shared' is usually just one group)
+        if (is.character(palette)) {
+          colors <- palette[1]
+        } else {
+          stop("The 'palette' argument must be a character vector of colors.")
+        }
+      }
+    }
+    names(colors) <- names(groups)
+    
+  } else if (highlight == "pairing") {
+    if (is.null(pairing_col)) {
+      stop(paste("Pairing column not found. Please check your 'pairing' argument or ensure", prefix, "_info exists."))
+    }
+    
+    all_levels <- na.omit(unique(seurat@meta.data[[pairing_col]]))
+    
+    groups <- lapply(all_levels, function(lvl) {
+      rownames(seurat@meta.data[seurat@meta.data[[pairing_col]] == lvl, ])
+    })
+    names(groups) <- all_levels
+    
+    if (is.null(palette)) {
+      # Use a default palette if none provided
+      if (!requireNamespace("RColorBrewer", quietly = TRUE)) {
+        colors <- if(requireNamespace("scales", quietly = TRUE)) 
+          scales::hue_pal()(length(groups)) else grDevices::colors()[1:length(groups)]
+      } else {
+        if (length(groups) <= 12) {
+          colors <- rev(RColorBrewer::brewer.pal(n = min(length(groups), 12), name = "Paired"))
+          if(length(groups) > 12) colors <- grDevices::colorRampPalette(colors)(length(groups))
+        } else {
+          colors <- grDevices::colorRampPalette(RColorBrewer::brewer.pal(n = 12, name = "Paired"))(length(groups))
+        }
+      }
+      names(colors) <- all_levels
+    } else {
+      # User provided a palette
+      if (!is.character(palette)) stop("The 'palette' argument must be a character vector of colors.")
+      
+      ordered_palette <- palette[all_levels]
+      missing_indices <- which(is.na(ordered_palette))
+      
+      if (length(missing_indices) > 0) {
+        if (length(palette) < length(groups)) {
+          warning("Palette too short; expanding via colorRampPalette to fill gaps.")
+          expanded <- grDevices::colorRampPalette(palette)(length(groups))
+          ordered_palette[missing_indices] <- expanded[missing_indices]
+        } else {
+          unused_colors <- palette[setdiff(names(palette), all_levels)]
+          if(length(unused_colors) >= length(missing_indices)) {
+            ordered_palette[missing_indices] <- unused_colors[1:length(missing_indices)]
+          } else {
+            expanded <- grDevices::colorRampPalette(palette)(length(groups))
+            ordered_palette[missing_indices] <- unused_colors[1:length(missing_indices)]
+          }
+        }
+      }
+      colors <- ordered_palette
+      names(colors) <- all_levels
+    }
+  }
+  
+  legend_title <- if(highlight == "shared"){
+    paste0("clonal sharing with ", starting_cluster)
+  } else {
+    sub("_"," ", highlight)
+  }
+  
+  # adapt names to ensure plotting in the right order and control of color code when passing to DimPlot
+  real_names <- names(groups) # e.g., c("full", "light_only", "heavy_of")
+  alias_names <- paste0("Group", 1:length(groups)) # e.g., c("Group1", "Group2", "Group3")
+  alias_groups <- setNames(groups, alias_names)
+  highlight_colors <- unname(colors[real_names])
+  
+  all_colors <- c("lightgrey", rev(highlight_colors))
+  background <- ifelse(highlight == "clones", "other clones",  
+                       ifelse(highlight %in% c("pairing", "clone_size", "clone_freq"), paste0("missing ", seq_type),
+                              ifelse(highlight == "shared", "not shared", "background")))
+  all_labels <- c(background, rev(real_names))
+  
+  if (return_params) {
+    names(all_colors) <- all_labels
+    return(list(
+      highlight = highlight,
+      seurat = seurat,        # Return updated seurat (in case recalculation happened)
+      groups = groups,         # The list of cell names per group
+      colors = all_colors,         # The final color vector
+      reduction = reduction,   # Which reduction was used
+      clone_id = clone_id,      # The resolved column name
+      clusters = group.by,      # the clustering column used for shared clones
+      clone_size_col = clone_size_col, # the column used for storing clone_size values
+      clone_freq_col = clone_freq_col, # the column used for storing clone_freq values
+      legend_title = legend_title,
+      background = background,
+      seq_type = seq_type
+    ))
+  }
+  
+  p <- Seurat::DimPlot(seurat, 
+                       reduction = reduction, 
+                       label = label, 
+                       pt.size = pt.size,
+                       cells.highlight = alias_groups, 
+                       cols.highlight = rev(highlight_colors), #Seurat is reverting the color internally (also needs to be taken into account later)
+                       sizes.highlight = sizes.highlight, 
+                       cols = "lightgrey") # This 'cols' is for cells NOT in 'groups'
+  
+  # rename legend (group1 -> real name)
+  p <- suppressMessages({p + ggplot2::scale_color_manual(
+    values = all_colors, # Keep the colors the same
+    labels = all_labels # Change "Group1" -> "real name"
+  )
+  })
+  
+  # Add the legend title using ggplot2 labs
+  p <- p + ggplot2::labs(color = legend_title)
+  
+  # Add cluster(s) countour(s)
+  if (!is.null(clusters.outline)) {
+    if (is.null(group.by) || !(group.by %in% colnames(seurat@meta.data))) {
+      warning(paste0("Outline could not be plotted: 'group.by' (", 
+                     ifelse(is.null(group.by), "NULL", group.by), 
+                     ") is not a valid column in the Seurat metadata."))
+    } else {
+      # Get all possible levels in the metadata column
+      existing_clusters <- unique(as.character(seurat@meta.data[[group.by]]))
+      
+      all_coords <- Embeddings(seurat, reduction = reduction)
+      
+      for (cluster in clusters.outline) {
+        if (!(cluster %in% existing_clusters)) {
+          message(paste0("Warning: Cluster '", cluster, "' not found in column '", 
+                         group.by, "'. Skipping outline for this cluster."))
+          next
+        }
+        
+        cluster_cells <- rownames(seurat@meta.data[seurat@meta.data[[group.by]] == cluster, ])
+        
+        if (length(cluster_cells) < 3) {
+          message(paste0("Warning: Cluster '", cluster, "' has too few cells (<3) to calculate a density contour. Skipping."))
+          next
+        }
+        
+        cluster_coords <- all_coords[cluster_cells, , drop = FALSE]
+        cluster_df <- as.data.frame(cluster_coords)
+        colnames(cluster_df) <- c("X", "Y")
+        
+        p <- p + ggplot2::geom_density_2d(
+          data = cluster_df,
+          aes(x = X, y = Y),
+          color = "black",
+          linewidth = 0.5,
+          alpha = 0.8,
+          inherit.aes = FALSE # Essential to prevent conflicts with DimPlot aesthetics
+        )
+        
+        if(cluster.label){
+          # Calculate the centroid (average position) of the cluster
+          centroid <- colMeans(cluster_coords)
+          
+          p <- p + ggplot2::annotate(
+            "text", 
+            x = centroid[1], 
+            y = centroid[2], 
+            label = cluster,
+            color = "black",
+            fontface = "bold",
+            size = 4,            # Adjust size as needed
+            vjust = 1.5          # Push text slightly above the center
+          )
+        }
+      }
+    }
+  }
+  
+  return(p)
+}
+
+#### Function to plot interactive DimPlots from repertoire data ####
+#' Plots an interactive DimPlot using plotly
+#'
+#' \code{iDimPlotClonotypes} Plots individual interactive DimPlots using plotly
+#' @param seurat    a seurat object containing V(D)J informations
+#' @param show_info which additional info to show in the hover text besides cell_id, clone_id, clone_size and color.by group
+#' @param title     title for plot [default: "Interactive Clonotype Map"]
+#' @param use_webgl whether to use plotly::toWebGL() for plotting, defaults to TRUE for big datasets (>2000 cell_ids)
+#' @param ... additional arguments to pass to DimPlotClonotypes
+#'
+#' @return an interactive DimPlot
+#'
+#' @export
+#' 
+
+iDimPlotClonotypes <- function(seurat, 
+                               show_info = NULL, 
+                               title = "Interactive Clonotype Map",
+                               use_webgl = TRUE, 
+                               ...) {
+  
+  if (!requireNamespace("plotly", quietly = TRUE)) {
+    stop("Package 'plotly' is required for interactive plots.")
+  }
+  
+  params <- DimPlotClonotypes(seurat, return_params = TRUE, ...)
+  
+  highlight <- params$highlight
+  seurat_obj <- params$seurat
+  groups      <- params$groups
+  final_palette <- params$colors
+  reduction_name <- params$reduction
+  clone_id_col   <- params$clone_id
+  legend_title <- params$legend_title
+  background <- params$background
+  clusters <- params$clusters
+  clone_size_col <- params$clone_size_col
+  clone_freq_col <- params$clone_freq_col
+  seq_type <- params$seq_type
+  
+  if(!background %in% names(final_palette)){
+    old_palette_names <- names(final_palette)
+    final_palette <- c("lightgrey", final_palette)
+    names(final_palette) <- c(background, old_palette_names)
+  }
+  
+  #ensure palette is in hex format for plotly
+  final_palette <- sapply(final_palette, ensure_hex)
+  
+  # Prepare Dataframe for Plotly
+  coords <- Embeddings(seurat_obj, reduction = reduction_name)
+  
+  real_names <- colnames(coords)
+  x_label <- real_names[1]
+  y_label <- real_names[2]
+  
+  coords_df <- as.data.frame(coords)
+  colnames(coords_df)[1:2] <- c("X", "Y")
+
+  plot_df <- coords_df
+  plot_df$cell_id <- rownames(coords)
+  
+  # Map cells to their highlight groups
+  plot_df$plot_group <- background
+  for(grp_name in names(groups)) {
+    plot_df$plot_group[plot_df$cell_id %in% groups[[grp_name]]] <- grp_name
+  }
+  
+  # Join metadata for hover info
+  meta <- seurat_obj[[]]
+  meta$cell_id <- rownames(meta)
+  plot_df <- plot_df %>% dplyr::left_join(meta %>% dplyr::select(cell_id, everything()), by = "cell_id")
+  
+  # 3. Build Hover Text
+  background <- ifelse(highlight == "clones", "other clones",  
+                       ifelse(highlight %in% c("pairing", "clone_size", "clone_freq"), paste0("missing ", seq_type),
+                              ifelse(highlight == "shared", "not shared", "background")))
+  
+  hover_text <- paste0(
+    "<b>cell_id:</b> ", plot_df$cell_id, "<br>",
+    "<b>clone_id:</b> ", plot_df[[clone_id_col]]
+  )
+  
+  if(highlight == "pairing"){
+    hover_text <- paste0(hover_text, "<br><b>pairing:</b> ", plot_df$plot_group)
+  }
+  if(highlight == "shared"){
+    hover_text <- paste0(hover_text, "<br><b>", clusters, ":</b> ", plot_df[[clusters]])
+  }
+  if(highlight %in% c("clone_size", "clone_freq")){
+    hover_text <- paste0(hover_text, "<br><b>clone_size:</b> ", plot_df[[clone_size_col]])
+    hover_text <- paste0(hover_text, "<br><b>clone_freq:</b> ", plot_df[[clone_freq_col]])
+  }
+  
+  if(!is.null(show_info)){
+    for(info in show_info){
+      if(info %in% colnames(plot_df)) {
+        hover_text <- paste0(hover_text, "<br><b>", info, ":</b> ", plot_df[[info]])
+      }
+    }
+  }
+  plot_df$hover_text <- hover_text
+  
+  # Build Plotly
+  p <- plotly::plot_ly()
+  unique_groups <- unique(plot_df$plot_group)
+  
+  for(grp in unique_groups) {
+    group_data <- plot_df[plot_df$plot_group == grp, ]
+    
+    grp_color <- as.character(final_palette[grp])
+    if(is.na(grp_color)) grp_color <- "grey"
+    name_label <- grp
+    
+    p <- p %>% plotly::add_markers(
+      data = group_data,
+      x = ~X,    
+      y = ~Y,    
+      name = name_label,
+      text = ~hover_text,
+      hoverinfo = 'text',
+      marker = list(
+        color = grp_color, 
+        size = 4, 
+        opacity = if(grp == background) 0.4 else 1,
+        line = list(width = 0)
+      )
+    )
+  }
+  
+  p <- p %>% plotly::layout(
+    title = title,
+    xaxis = list(
+      title = x_label,
+      showgrid = FALSE, 
+      zeroline = FALSE, 
+      showticklabels = FALSE
+    ),
+    yaxis = list(
+      title = y_label,
+      showgrid = FALSE, 
+      zeroline = FALSE, 
+      showticklabels = FALSE, 
+      scaleanchor = "x"
+    ),
+    legend = list(title = list(text = legend_title)),
+    plot_bgcolor = 'rgba(0,0,0,0)', 
+    paper_bgcolor = 'rgba(0,0,0,0)'
+  )
+  
+  if (use_webgl && nrow(plot_df) > 2000) {
+    p <- plotly::toWebGL(p)
+  }
+  return(p)
+}
+
+#### convert color values to hex to pass to plotly ####
+#'
+#' \code{ensure_hex} convert color values to hex
+#'
+#' @keywords internal
+#' 
+
+ensure_hex <- function(color_val) {
+  if (is.na(color_val)) return("grey") # Handle NAs
+  
+  # If it's already a hex code (starts with #), just return it
+  if (grepl("^#", color_val)) {
+    return(color_val)
+  }
+  
+  # Convert R color name to RGB, then to Hex
+  rgb_val <- grDevices::col2rgb(color_val)
+  hex_val <- sprintf("#%02X%02X%02X", rgb_val[1], rgb_val[2], rgb_val[3])
+  return(hex_val)
+}
+
+  

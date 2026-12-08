@@ -4,6 +4,7 @@ export("%>%")
 export(Ab1toAIRR)
 export(CDR3logos)
 export(CircosClonotypes)
+export(DimPlotClonotypes)
 export(DonutPlotClonotypes)
 export(FlowJoBarcode)
 export(HexmapClonotypes)
@@ -21,6 +22,7 @@ export(flagVDJdoublets)
 export(get_mutations)
 export(heterotypicVDJdoublets)
 export(homotypicVDJdoublets)
+export(iDimPlotClonotypes)
 export(iHexmapClonotypes)
 export(importFJGates)
 export(importSangerVDJ)
@@ -54,21 +56,29 @@ import(shazam)
 import(stringr)
 import(tibble)
 import(tidyr)
-importFrom(Biostrings,DNAStringSet)
-importFrom(Biostrings,readDNAStringSet)
-importFrom(Biostrings,replaceAt)
-importFrom(Biostrings,reverseComplement)
-importFrom(Biostrings,subseq)
-importFrom(Biostrings,translate)
-importFrom(Biostrings,writeXStringSet)
-importFrom(dowser,createGermlines)
-importFrom(dowser,readIMGT)
+importFrom(Biostrings,
+  DNAStringSet,
+  readDNAStringSet,
+  replaceAt,
+  reverseComplement,
+  subseq,
+  translate,
+  writeXStringSet
+)
+importFrom(dowser,
+  createGermlines,
+  readIMGT
+)
 importFrom(dplyr,"%>%")
 importFrom(purrr,map)
 importFrom(readr,read_csv)
-importFrom(scoper,hierarchicalClones)
-importFrom(scoper,identicalClones)
-importFrom(scoper,spectralClones)
+importFrom(scoper,
+  hierarchicalClones,
+  identicalClones,
+  spectralClones
+)
 importFrom(shazam,observedMutations)
-importFrom(stringr,str_ends)
-importFrom(stringr,str_sub)
+importFrom(stringr,
+  str_ends,
+  str_sub
+)
